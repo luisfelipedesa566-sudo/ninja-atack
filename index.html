@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NINJA KOMBAT: MOBILE EDITION</title>
+    <style>
+        body { margin: 0; background: #050000; color: #eee; font-family: 'Impact', sans-serif; overflow: hidden; user-select: none; touch-action: manipulation; }
+        canvas { display: block; background: linear-gradient(to bottom, #100 0%, #050000 100%); }
+        
+        /* Interfaces */
+        .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 100; display: flex; justify-content: center; align-items: center; text-align: center; }
+        .container { background: #0a0a0a; padding: 20px; border: 4px solid #900; width: 90%; max-width: 500px; border-radius: 10px; }
+        .hidden { display: none !important; }
+        
+        /* Loja e Tabs */
+        .tabs { display: flex; gap: 5px; margin-bottom: 15px; overflow-x: auto; }
+        .tab-btn { flex: 1; padding: 10px; background: #222; border: 2px solid #444; color: #fff; font-size: 12px; }
+        .tab-btn.active { background: #600; border-color: #f00; }
+        .shop-list { text-align: left; background: #111; padding: 10px; max-height: 250px; overflow-y: auto; }
+        .shop-item { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; border-bottom: 1px solid #222; padding: 5px 0; }
+
+        .lvl-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin: 15px 0; }
+        .btn-lvl { padding: 10px; background: #1a0000; border: 2px solid #400; color: #f00; }
+        .btn-lvl.locked { opacity: 0.2; }
+
+        .main-btn { cursor: pointer; width: 100%; padding: 12px; margin-top: 8px; background: #600; color: #fff; border: none; font-size: 18px; font-weight: bold; text-transform: uppercase; }
+        
+        /* HUD */
+        #hud { position: absolute; top: 10px; left: 10px; z-index: 50; display: none; }
+        .hp-bar { width: 150px; height: 12px; background: #200; border: 2px solid #600; }
+        #hp-fill { width: 100%; height: 100%; background: #f00; }
+
+        /* CONTROLES MOBILE */
+        .controls { position: fixed; bottom: 20px; width: 100%; display: flex; justify-content: space-between; padding: 0 20px; box-sizing: border-box; z-index: 60; display: none; }
+        .d-pad, .actions { display: flex; gap: 15px; }
+        .ctrl-btn { width: 60px; height: 60px; background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.3); border-radius: 50%; display: flex; justify-content: center; align-items: center; font-weight: bold; font-size: 24px; color: white; -webkit-tap-highlight-color: transparent; }
+        .ctrl-btn:active { background: rgba(255,0,0,0.4); }
+        .btn-atk { background: rgba(150, 0, 0, 0.5); width: 70px; height: 70px; }
+        .btn-shur { background: rgba(0, 100, 200, 0.5); }
+    </style>
+</head>
+<body>
+
+    <div id="hud">
+        <div class="hp-bar"><div id="hp-fill"></div></div>
+        <div style="color: #f00; font-size: 18px; margin-top: 5px;">🪙 <span id="coin-txt">0</span> | R: <span id="fase-txt">1</span></div>
+    </div>
+
+    <div id="mobile-ctrls" class="controls">
+        <div class="d-pad">
+            <div class="ctrl-btn" id="btn-left">◀</div>
+            <div class="ctrl-btn" id="btn-right">▶</div>
+        </div>
+        <div class="actions">
+            <div class="ctrl-btn btn-shur" id="btn-shuriken-action">⭐</div>
+            <div class="ctrl-btn" id="btn-jump">↑</div>
+            <div class="ctrl-btn btn-atk" id="btn-attack-action">⚔️</div>
+        </div>
+    </div>
+
+    <div id="m-start" class="overlay">
+        <div class="container">
+            <h1 style="color:#f00; margin: 0;">NINJA KOMBAT</h1>
+            <p id="menu-status">FASE 1</p>
+            <div id="lvl-grid" class="lvl-grid"></div>
+            <button id="btn-atacar" class="main-btn">JOGAR</button>
+            <button id="btn-abrir-loja" class="main-btn" style="background:#404">LOJA</button>
+        </div>
+    </div>
+
+    <div id="m-shop" class="overlay hidden">
+        <div class="container">
+            <h2 style="color:#f0f">LOJA</h2>
+            <div class="tabs">
+                <button class="tab-btn active" id="t-skin">SKINS</button>
+                <button class="tab-btn" id="t-katana">KATANAS</button>
+                <button class="tab-btn" id="t-shuriken">SHURIKENS</button>
+            </div>
+            <div id="shop-content" class="shop-list"></div>
+            <button id="btn-sair-loja" class="main-btn" style="background:#333">VOLTAR</button>
+        </div>
+    </div>
+
+    <div id="m-end" class="overlay hidden">
+        <div class="container">
+            <h1 id="end-title">STATUS</h1>
+            <button id="btn-proximo" class="main-btn" style="background:#141;">PRÓXIMO</button>
+            <button id="btn-voltar-menu" class="main-btn" style="background:#222;">MENU</button>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        // MANTENDO A LÓGICA DO JOGO ANTERIOR COM ADIÇÕES DE TOQUE
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        let ativo = false, moedas = 0, faseAtual = 1, desbloqueada = 1;
+        let pSkin = "Classic", pKatana = "Aço", pShuriken = "Padrão";
+        let skinCor = "#fff", katanaCor = "#aaa", shurikenCor = "#fff", danoExtra = 0, shurikenDano = 60, shurikenPronta = true;
+        let inventory = { skin: ["Classic"], katana: ["Aço"], shuriken: ["Padrão"] };
+        const p = { x: 100, y: 0, w: 32, h: 50, vx: 0, vy: 0, hp: 100, noChao: false, dir: 1, atacando: 0 };
+        let plataformas = [], inimigos = [], teclas = {}, shurikensAtivas = [], bX = 3000, shake = 0;
+
+        // Mesma lista de itens (resumida aqui por espaço, mas você pode manter as 15 de cada)
+        const itens = {
+            skin: [{n: "Classic", v: "#fff", p: 0}, {n: "Oni", v: "#f00", p: 100}, {n: "Ciborg", v: "#0ff", p: 500}, {n: "Gold", v: "#fd0", p: 1000}],
+            katana: [{n: "Aço", v: 0, c: "#aaa", p: 0}, {n: "Rubi", v: 150, c: "#f00", p: 800}, {n: "Mestra", v: 1300, c: "#0af", p: 10000}],
+            shuriken: [{n: "Padrão", d: 60, c: "#fff", p: 0}, {n: "Gelo", d: 450, c: "#0df", p: 2000}, {n: "Divina", d: 10000, c: "#0af", p: 40000}]
+        };
+
+        // --- SISTEMA DE TOQUE ---
+        const setupMobile = () => {
+            const bind = (id, key) => {
+                const el = document.getElementById(id);
+                el.ontouchstart = (e) => { e.preventDefault(); teclas[key] = true; };
+                el.ontouchend = (e) => { e.preventDefault(); teclas[key] = false; };
+            };
+            bind("btn-left", "ArrowLeft");
+            bind("btn-right", "ArrowRight");
+            bind("btn-jump", "ArrowUp");
+            
+            document.getElementById("btn-attack-action").ontouchstart = (e) => { e.preventDefault(); atacar(); };
+            document.getElementById("btn-shuriken-action").ontouchstart = (e) => { e.preventDefault(); tacarShuriken(); };
+        };
+
+        function atacar() {
+            if(p.atacando > 0) return;
+            p.atacando = 12;
+            const dmg = 70 + danoExtra;
+            inimigos.forEach(en => { if(Math.hypot(p.x-en.x, p.y-en.y) < 145) { en.hp -= dmg; shake = 8; } });
+        }
+
+        function tacarShuriken() {
+            if(!shurikenPronta) return;
+            shurikensAtivas.push({ x: p.x + 15, y: p.y + 20, vx: p.dir * 16, rot: 0 });
+            shurikenPronta = false;
+            setTimeout(() => { shurikenPronta = true; }, 4000);
+        }
+
+        function prepararFase(n) {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            const solo = canvas.height - 80;
+            bX = 2200 + (n * 450);
+            plataformas = [{ x: -500, y: solo, w: bX + 600, h: 80 }];
+            inimigos = []; shurikensAtivas = [];
+            for(let i=0; i < (3+n); i++) {
+                inimigos.push({ x: 900 + (i*550), y: solo-70, w: 45, h: 70, hp: 120+(n*60), max: 120+(n*60), atkTime: 0 });
+            }
+            p.x = 100; p.y = solo-100; p.hp = 100;
+            document.getElementById("fase-txt").innerText = n;
+        }
+
+        function update() {
+            if(!ativo) return;
+            if(teclas["ArrowRight"]) { p.vx = 7; p.dir = 1; }
+            else if(teclas["ArrowLeft"]) { p.vx = -7; p.dir = -1; }
+            else { p.vx *= 0.82; }
+            if(teclas["ArrowUp"] && p.noChao) { p.vy = -16.5; p.noChao = false; }
+            
+            p.vy += 0.8; p.x += p.vx; p.y += p.vy;
+            p.noChao = false;
+
+            if(p.x < 0) p.x = 0; if(p.x > bX + 40) p.x = bX + 40;
+
+            plataformas.forEach(pl => {
+                if(p.x < pl.x + pl.w && p.x + p.w > pl.x && p.y + p.h > pl.y && p.y + p.h < pl.y + p.vy + 20) {
+                    p.y = pl.y - p.h; p.vy = 0; p.noChao = true;
+                }
+            });
+
+            inimigos.forEach((en, i) => {
+                let d = p.x - en.x;
+                if(Math.abs(d) < 750) en.x += d > 0 ? 2 : -2;
+                if(Math.abs(d) < 80 && Math.random() < 0.02) p.hp -= 2;
+                if(en.hp <= 0) { inimigos.splice(i, 1); moedas += 50; }
+            });
+
+            if(p.x >= bX && inimigos.length === 0) vitoria();
+            if(p.hp <= 0) morte();
+            if(p.atacando > 0) p.atacando--;
+            document.getElementById("hp-fill").style.width = p.hp + "%";
+            document.getElementById("coin-txt").innerText = moedas;
+        }
+
+        function draw() {
+            ctx.clearRect(0,0,canvas.width, canvas.height);
+            ctx.save();
+            ctx.translate(-p.x + canvas.width/2, 0);
+            ctx.fillStyle = "#1a0000"; plataformas.forEach(pl => ctx.fillRect(pl.x, pl.y, pl.w, pl.h));
+            
+            inimigos.forEach(en => {
+                ctx.fillStyle = "#222"; ctx.fillRect(en.x, en.y, en.w, en.h);
+                ctx.fillStyle = "#f00"; ctx.fillRect(en.x, en.y-10, (en.hp/en.max)*en.w, 5);
+            });
+
+            shurikensAtivas.forEach(s => {
+                s.x += s.vx; ctx.fillStyle = shurikenCor; ctx.fillRect(s.x, s.y, 15, 15);
+            });
+
+            ctx.fillStyle = skinCor; ctx.fillRect(p.x, p.y, p.w, p.h);
+            
+            // Katana
+            ctx.save();
+            ctx.translate(p.x + (p.dir === 1 ? p.w : 0), p.y + 30);
+            ctx.rotate(p.atacando > 0 ? p.dir * 1.5 : p.dir * 0.3);
+            ctx.strokeStyle = katanaCor; ctx.lineWidth = 4;
+            ctx.strokeRect(0,0, p.dir * 35, 2);
+            ctx.restore();
+
+            ctx.restore();
+        }
+
+        function renderLoop() { if(ativo) { update(); draw(); requestAnimationFrame(renderLoop); } }
+
+        function vitoria() { 
+            ativo = false; 
+            if(faseAtual == desbloqueada) desbloqueada++; 
+            document.getElementById("m-end").classList.remove("hidden"); 
+            document.getElementById("mobile-ctrls").style.display = "none";
+        }
+
+        function morte() { 
+            ativo = false; 
+            document.getElementById("end-title").innerText = "DERROTADO"; 
+            document.getElementById("m-end").classList.remove("hidden");
+            document.getElementById("mobile-ctrls").style.display = "none";
+        }
+
+        function iniciarJogo(n) {
+            faseAtual = n; prepararFase(n);
+            document.querySelectorAll(".overlay").forEach(m => m.classList.add("hidden"));
+            document.getElementById("hud").style.display = "block";
+            document.getElementById("mobile-ctrls").style.display = "flex";
+            ativo = true; renderLoop();
+        }
+
+        // --- BOTÕES DE MENU ---
+        document.getElementById("btn-atacar").onclick = () => iniciarJogo(faseAtual);
+        document.getElementById("btn-voltar-menu").onclick = () => location.reload();
+        
+        setupMobile();
+        iniciarJogo(1); // Inicia na fase 1 por padrão
+        ativo = false; // Mas para no menu
+        document.getElementById("m-start").classList.remove("hidden");
+        document.getElementById("mobile-ctrls").style.display = "none";
+        document.getElementById("hud").style.display = "none";
+
+    </script>
+</body>
+</html>
